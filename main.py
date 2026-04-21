@@ -69,62 +69,79 @@ async def ver_dni(interaction: discord.Interaction, usuario: discord.Member = No
 
 # ==================== SISTEMA DE ECONOMÍA ====================
 
-@bot.tree.command(name="trabajar", description="Trabaja para ganar dinero (cada 1 hora).")
+@bot.tree.command(name="trabajar", description="Trabaja y gana dinero según tu profesión.")
 async def trabajar(interaction: discord.Interaction):
     cursor = bot.db.cursor()
+    # 1. Buscamos al usuario en la base de datos
     cursor.execute('SELECT ultimo_trabajo, dinero_mano FROM usuarios WHERE user_id = ?', (interaction.user.id,))
     resultado = cursor.fetchone()
 
     if not resultado:
         return await interaction.response.send_message("❌ Debes crear tu DNI primero usando `/crear_dni`.", ephemeral=True)
 
-    ultimo_trabajo = resultado[0]
-    dinero_actual = resultado[1]
+    ultimo_trabajo, dinero_actual = resultado
     tiempo_actual = time.time()
 
-    # Comprobar cooldown de 1 hora (3600 segundos)
+    # 2. Verificamos el tiempo (1 hora = 3600 segundos)
     if tiempo_actual - ultimo_trabajo < 3600:
         tiempo_restante = int(3600 - (tiempo_actual - ultimo_trabajo))
         minutos = tiempo_restante // 60
-        return await interaction.response.send_message(f"⏳ Estás cansado. Vuelve a trabajar en {minutos} minutos.", ephemeral=True)
+        return await interaction.response.send_message(f"⏳ Estás cansado. Vuelve en {minutos} minutos.", ephemeral=True)
 
-    # Lógica de pago base (puedes expandir esto verificando los roles del usuario)
-    ganancia = random.randint(500, 1500) 
-    
-    # Guardar en base de datos
+    # 3. AQUÍ PONES LA LÓGICA DE LOS ROLES
+    sueldo = 500  # Sueldo por defecto
+    profesion = "Ciudadano"
+
+    # Extraemos los nombres de los roles que tiene el usuario en el servidor
+    roles_usuario = [rol.name for rol in interaction.user.roles]
+
+    if "》 Presidente" in roles_usuario:
+        sueldo = 10000
+        profesion = "Presidente de la República"
+    elif "》 Fuerzas especiales/Lider" in roles_usuario:
+        sueldo = 5000
+        profesion = "Líder de Fuerzas Especiales"
+    elif "》 Militar/capitan" in roles_usuario:
+        sueldo = 4500
+        profesion = "Capitán Militar"
+    elif "》 Militar alto" in roles_usuario:
+        sueldo = 3500
+        profesion = "Militar de Alto Rango"
+    elif "》 MILITAR BAJO" in roles_usuario:
+        sueldo = 2000
+        profesion = "Militar"
+    elif "》 JEFE/ DE LOS ARABES" in roles_usuario:
+        sueldo = 4800
+        profesion = "Jefe Árabe"
+    elif "》 Mafia/Jefe" in roles_usuario:
+        sueldo = 4500
+        profesion = "Jefe de la Mafia"
+    elif "》 Construcción" in roles_usuario:
+        sueldo = 1500
+        profesion = "Obrero de Construcción"
+    elif "》 Miembro de la mafia" in roles_usuario:
+        sueldo = 1200
+        profesion = "Mafioso"
+    elif "》 CARTEL/MIEMBRO" in roles_usuario or "》 CARTEL/ARABES" in roles_usuario:
+        sueldo = 1300
+        profesion = "Miembro de Organización"
+    elif "》 Atracador" in roles_usuario:
+        sueldo = 800
+        profesion = "Atracador (Bajo perfil)"
+
+    # 4. Actualizamos la base de datos con el nuevo sueldo
+    nuevo_total = dinero_actual + sueldo
     cursor.execute('UPDATE usuarios SET dinero_mano = ?, ultimo_trabajo = ? WHERE user_id = ?', 
-                   (dinero_actual + ganancia, tiempo_actual, interaction.user.id))
+                   (nuevo_total, tiempo_actual, interaction.user.id))
     bot.db.commit()
 
-    await interaction.response.send_message(f"💼 Has trabajado duro y ganaste **${ganancia}** en efectivo.")
-
-@bot.tree.command(name="ver_dinero", description="Revisa tu billetera y cuenta bancaria.")
-async def ver_dinero(interaction: discord.Interaction):
-    cursor = bot.db.cursor()
-    cursor.execute('SELECT dinero_mano, dinero_banco FROM usuarios WHERE user_id = ?', (interaction.user.id,))
-    resultado = cursor.fetchone()
-
-    if resultado:
-        embed = discord.Embed(title="Cuenta Bancaria", color=discord.Color.green())
-        embed.add_field(name="💵 Efectivo en mano", value=f"${resultado[0]}", inline=True)
-        embed.add_field(name="🏦 Dinero en el banco", value=f"${resultado[1]}", inline=True)
-        await interaction.response.send_message(embed=embed)
-    else:
-        await interaction.response.send_message("❌ No estás registrado. Usa `/crear_dni`.", ephemeral=True)
-
-@bot.tree.command(name="depositar", description="Guarda tu efectivo en el banco.")
-async def depositar(interaction: discord.Interaction):
-    cursor = bot.db.cursor()
-    cursor.execute('SELECT dinero_mano, dinero_banco FROM usuarios WHERE user_id = ?', (interaction.user.id,))
-    resultado = cursor.fetchone()
-
-    if resultado and resultado[0] > 0:
-        nuevo_banco = resultado[1] + resultado[0]
-        cursor.execute('UPDATE usuarios SET dinero_mano = 0, dinero_banco = ? WHERE user_id = ?', (nuevo_banco, interaction.user.id))
-        bot.db.commit()
-        await interaction.response.send_message(f"🏦 Has depositado **${resultado[0]}** en tu cuenta bancaria exitosamente.")
-    else:
-        await interaction.response.send_message("❌ No tienes efectivo en mano para depositar.", ephemeral=True)
+    # 5. Enviamos el mensaje elegante (Embed)
+    embed = discord.Embed(title="✅ ¡Jornada Terminada!", color=discord.Color.green())
+    embed.add_field(name="Profesión Detectada", value=profesion, inline=True)
+    embed.add_field(name="Sueldo Cobrado", value=f"${sueldo}", inline=True)
+    embed.set_footer(text=f"Dinero total en mano: ${nuevo_total}")
+    
+    await interaction.response.send_message(embed=embed)
 
 @bot.tree.command(name="vender", description="Cobra un monto a otro usuario.")
 async def vender(interaction: discord.Interaction, cliente: discord.Member, monto: int):
